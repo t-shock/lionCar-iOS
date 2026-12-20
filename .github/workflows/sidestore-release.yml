@@ -1,0 +1,117 @@
+name: SideStore Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+      notes:
+        description: "Release notes shown in GitHub Releases and SideStore"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+            NOTES="${{ github.event.inputs.notes }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            NOTES=""
+          fi
+          VERSION="${TAG#v}"
+          BUILD="${GITHUB_RUN_NUMBER}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF"
+            echo "${NOTES}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run LionCore unit tests
+        run: cd Core && swift test
+
+      - name: Stamp version in Info.plist
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.build }}" Info.plist
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Build unsigned release IPA
+        run: |
+          xtool dev build --ipa -c release
+          IPA_SRC=$(find xtool -maxdepth 2 -name '*.ipa' | head -n 1)
+          if [ -z "$IPA_SRC" ]; then
+            echo "error: xtool did not produce an .ipa under xtool/" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$IPA_SRC" "dist/LionCar-${{ steps.meta.outputs.version }}.ipa"
+          ls -lh dist/
+
+      - name: Fetch previous SideStore feed (if any)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sidestore --pattern source.json --dir dist --clobber || true
+
+      - name: Generate SideStore source.json
+        run: |
+          python3 scripts/make_sidestore_source.py \
+            --ipa "dist/LionCar-${{ steps.meta.outputs.version }}.ipa" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}" \
+            --notes "${{ steps.meta.outputs.notes }}" \
+            --existing dist/source.json \
+            --output dist/source.json
+          cat dist/source.json
+
+      - name: Publish versioned GitHub Release with IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          IPA="dist/LionCar-${{ steps.meta.outputs.version }}.ipa"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+          else
+            gh release create "$TAG" "$IPA" \
+              --title "LionCar ${{ steps.meta.outputs.version }}" \
+              --generate-notes
+          fi
+
+      - name: Update rolling SideStore source feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view sidestore >/dev/null 2>&1; then
+            gh release upload sidestore dist/source.json --clobber
+          else
+            gh release create sidestore dist/source.json \
+              --title "SideStore Source Feed" \
+              --notes "Add \`https://github.com/${{ github.repository }}/releases/download/sidestore/source.json\` as a source in SideStore to install and auto-update LionCar."
+          fi

@@ -267,8 +267,9 @@ That's all. A calendar reminder every 6 days helps.
   again, which uses up an SMS activation).
 - A free Apple ID can have only 3 such apps installed at once.
 - With a paid Apple Developer account ($99/year) an install lasts a year.
-- Want it to renew on the phone by itself? Build an `.ipa` with `xtool dev build --ipa` and install it with
-  [SideStore](https://sidestore.io), which refreshes apps over Wi-Fi in the background.
+- Want it to renew on the phone by itself? Add this source in [SideStore](https://sidestore.io)
+  (`https://github.com/t-shock/lionCar-iOS/releases/download/sidestore/source.json`) — or build your own `.ipa` with
+  `xtool dev build --ipa` — and SideStore refreshes it over Wi-Fi in the background.
 
 ## Privacy and security
 
