@@ -98,9 +98,11 @@ jobs:
           IPA="dist/LionCar-${{ steps.meta.outputs.version }}.ipa"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" --clobber
+            gh release edit "$TAG" --latest
           else
             gh release create "$TAG" "$IPA" \
               --title "LionCar ${{ steps.meta.outputs.version }}" \
+              --latest \
               --generate-notes
           fi
 
@@ -110,8 +112,10 @@ jobs:
         run: |
           if gh release view sidestore >/dev/null 2>&1; then
             gh release upload sidestore dist/source.json --clobber
+            gh release edit sidestore --latest=false
           else
             gh release create sidestore dist/source.json \
               --title "SideStore Source Feed" \
+              --latest=false \
               --notes "Add \`https://github.com/${{ github.repository }}/releases/download/sidestore/source.json\` as a source in SideStore to install and auto-update LionCar."
           fi
